@@ -2,19 +2,18 @@ import os
 import re
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 
 import chromadb
 from dotenv import load_dotenv
 from langchain.agents import create_agent
-from langchain_chroma import Chroma
+from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_openai import ChatOpenAI
 
-from embeddings import MODEL_NAME
 
 CHROMA_DB_PATH = "chroma_db"
 COLLECTION_NAME = "company_documents"
@@ -23,9 +22,6 @@ TOP_K = 3
 RECURSION_LIMIT = 15
 
 load_dotenv()
-
-_embeddings: HuggingFaceEmbeddings | None = None
-_vector_store: Chroma | None = None
 
 
 def get_llm_config() -> tuple[str, str, str]:
@@ -39,28 +35,20 @@ def get_llm_config() -> tuple[str, str, str]:
     return api_key, base_url, model
 
 
-def get_embeddings() -> HuggingFaceEmbeddings:
-    global _embeddings
-    if _embeddings is None:
-        _embeddings = HuggingFaceEmbeddings(model_name=MODEL_NAME)
-    return _embeddings
-
-
-def get_vector_store() -> Chroma:
-    global _vector_store
-    if _vector_store is None:
-        _vector_store = Chroma(
-            collection_name=COLLECTION_NAME,
-            embedding_function=get_embeddings(),
-            persist_directory=CHROMA_DB_PATH,
-        )
-    return _vector_store
+@lru_cache(maxsize=1)
+def get_collection():
+    client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
+    return client.get_collection(name=COLLECTION_NAME, embedding_function=None)
 
 
 def get_collection_count() -> int:
-    client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
-    collection = client.get_or_create_collection(name=COLLECTION_NAME)
-    return collection.count()
+    return get_collection().count()
+
+
+# Chroma's ONNX version of the same all-MiniLM-L6-v2 model used by Streamlit.
+@lru_cache(maxsize=1)
+def get_embeddings():
+    return DefaultEmbeddingFunction()
 
 
 def format_tool_result(content) -> str:
@@ -76,19 +64,17 @@ def format_tool_result(content) -> str:
 
 
 def build_rag_tool():
-    retriever = get_vector_store().as_retriever(search_kwargs={"k": TOP_K})
-
     @tool
     def search_documents(query: str) -> str:
         """Search uploaded company policy PDFs and return relevant excerpts with source filenames."""
-        docs = retriever.invoke(query)
-        if not docs:
-            return "No relevant documents found."
-
+        vector = get_embeddings()([query])[0].tolist()
+        results = get_collection().query(query_embeddings=[vector], n_results=TOP_K)
         parts = []
-        for doc in docs:
-            filename = doc.metadata.get("filename", "unknown")
-            parts.append(f"[Source: {filename}]\n{doc.page_content}")
+        for content, metadata in zip(results["documents"][0], results["metadatas"][0]):
+            filename = (metadata or {}).get("filename", "unknown")
+            parts.append(f"[Source: {filename}]\n{content}")
+        if not parts:
+            return "No relevant documents found."
         return "\n\n".join(parts)
 
     return search_documents

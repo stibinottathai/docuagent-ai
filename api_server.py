@@ -1,0 +1,80 @@
+import os
+from secrets import compare_digest
+from typing import Literal
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from starlette.applications import Starlette
+from starlette.routing import Mount
+
+from docuagent_service import ask_agent, get_collection_count
+
+# --- FastAPI app mounted at /api ---
+api = FastAPI(title="DocuAgent AI API", version="1.0.0")
+
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "")
+allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
+
+api.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1)
+
+
+class ChatRequest(BaseModel):
+    question: str | None = None
+    messages: list[ChatMessage] | None = None
+
+
+def verify_api_key(x_api_key: str | None) -> None:
+    """Require a configured key on Render and honor one locally."""
+    expected_key = os.getenv("DOCUAGENT_API_KEY")
+    if not expected_key and os.getenv("RENDER"):
+        raise HTTPException(status_code=503, detail="API key is not configured.")
+    if expected_key and not compare_digest((x_api_key or "").encode(), expected_key.encode()):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key header.")
+
+
+@api.get("/health")
+async def health():
+    return {
+        "status": "ok",
+        "stored_chunks": get_collection_count(),
+        "model": os.getenv("OPENROUTER_MODEL", "not-configured"),
+    }
+
+
+@api.post("/chat")
+async def chat(
+    payload: ChatRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    verify_api_key(x_api_key)
+
+    if payload.messages:
+        messages = [msg.model_dump() for msg in payload.messages]
+    elif payload.question and payload.question.strip():
+        messages = [{"role": "user", "content": payload.question.strip()}]
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either 'question' or a non-empty 'messages' list.",
+        )
+
+    if not os.getenv("OPENROUTER_API_KEY"):
+        raise HTTPException(status_code=503, detail="Model credentials are not configured.")
+    try:
+        return await ask_agent(messages)
+    except Exception as err:
+        raise HTTPException(status_code=500, detail="Agent request failed.") from err
+
+
+app = Starlette(routes=[Mount("/api", app=api)])

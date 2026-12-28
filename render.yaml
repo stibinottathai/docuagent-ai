@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: docuagent-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-api.txt
+    startCommand: uvicorn api_server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.15"
+      - key: DOCUAGENT_API_KEY
+        generateValue: true
+      # Set OPENROUTER_API_KEY privately in Render after provisioning.
+      - key: OPENROUTER_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: OPENROUTER_MODEL
+        value: deepseek/deepseek-v4.1-flash
+      - key: OMP_NUM_THREADS
+        value: "1"
