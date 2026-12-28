@@ -1,0 +1,44 @@
+{
+  "e9f53684d3a34cadbffad410f01ada92": [
+    {
+      "id": "0925111454c94bf4939ffee9372f9d77",
+      "role": "user",
+      "content": "When is a medical certificate required for sick leave?"
+    },
+    {
+      "id": "7b5284462902498d95312035ffa5918b",
+      "role": "assistant",
+      "content": "**A medical certificate is required for sick leave exceeding 2 consecutive working days.**\n\nHere are the related details from the policy (Source: **sample.pdf**):\n\n- **Notification requirement:** For absences of 1 to 2 days, employees should notify their manager before 10:00 AM on the day of absence.\n- **Medical certificate:** Required for sick leave exceeding 2 consecutive working days.\n- **Sick leave entitlement:** 12 paid sick leave days per calendar year.\n- **Carryover:** Unused sick leave does not carry over and is not paid out on separation.\n\nSo in short: if you're out for 1–2 days, just notify your manager; if your sick leave extends beyond 2 consecutive working days, you'll need to provide a medical certificate.",
+      "sources": [
+        "sample.pdf"
+      ],
+      "tool_logs": [
+        {
+          "name": "search_documents",
+          "args": {
+            "query": "medical certificate required sick leave"
+          },
+          "result": "[Source: sample.pdf]\npaid sick leave days per calendar year. - For absences of 1 to 2 days, employees should notify their manager before 10:00 AM on the day of absence. - A medical certificate is required for sick leave exceeding 2 consecutive working days. - Unused sick leave does not carry over\n\n[Source: sample.pdf]\nadvance via the HR portal for manager approval. - Up to 5 unused annual leave days may be carried over into the next year and must be used before March 31. 3. Sick Leave - Employees are entitled to 12 paid sick leave days per calendar year. - For absences\n\n[Source: sample.pdf]\nworking days. - Unused sick leave does not carry over and is not paid out on separation. 4. Working Hours - Standard working hours are 9:00 AM to 6:00 PM, Monday through Friday (40 working hours per week, excluding a 1-hour unpaid lunch break). - Core collaboration hours are 10:00"
+        }
+      ],
+      "elapsed": 4.364927800022997,
+      "tokens": 1467
+    }
+  ],
+  "610fa59f249e43ad9dfbc305464fe728": [
+    {
+      "id": "325838039ed647108859af8fa83b5f04",
+      "role": "user",
+      "content": "hell"
+    },
+    {
+      "id": "bcccb17aa87941a78e828f5ed27fdc8a",
+      "role": "assistant",
+      "content": "Hello! 👋 I'm DocuAgent AI, your company policy assistant.\n\nI can help you with questions about company policies by searching through uploaded policy PDFs. For example, I can help you with:\n\n- 📄 **Leave & vacation policies** (and even calculate your remaining leave days)\n- 🏖️ **Holidays and time-off rules**\n- 💼 **HR policies, benefits, and more**\n\nWhat would you like to know? Just ask a question and I'll find the answer from the documents for you.",
+      "sources": [],
+      "tool_logs": [],
+      "elapsed": 3.2799727000528947,
+      "tokens": 606
+    }
+  ]
+}
