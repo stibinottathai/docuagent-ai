@@ -1,9 +1,11 @@
+import logging
 import os
 import re
 import sys
 import time
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 import chromadb
 from dotenv import load_dotenv
@@ -63,14 +65,48 @@ def format_tool_result(content) -> str:
     return str(content)
 
 
+logger = logging.getLogger("uvicorn.error")
+_search_lock = Lock()
+
+
+def keyword_search(query: str):
+    """Rank matching chunks when the local embedding runtime is unavailable."""
+    terms = set(re.findall(r"\w+", query.casefold())) - {
+        "the", "is", "a", "an", "of", "to", "what", "how", "are", "in", "for", "and"
+    }
+    collection = get_collection()
+    matches = []
+    for offset in range(0, collection.count(), 100):
+        page = collection.get(limit=100, offset=offset, include=["documents", "metadatas"])
+        for content, metadata in zip(page["documents"], page["metadatas"]):
+            words = re.findall(r"\w+", content.casefold())
+            score = (len(terms.intersection(words)), sum(w in terms for w in words))
+            if score[0]:
+                matches.append((score, content, metadata))
+    matches.sort(key=lambda item: item[0], reverse=True)
+    return [(content, metadata) for _, content, metadata in matches[:TOP_K]]
+
+
+def retrieve(query: str):
+    with _search_lock:
+        stage = "embedding"
+        try:
+            vector = get_embeddings()([query])[0].tolist()
+            stage = "vector query"
+            results = get_collection().query(query_embeddings=[vector], n_results=TOP_K)
+            return list(zip(results["documents"][0], results["metadatas"][0]))
+        except Exception as exc:
+            logger.warning("Search failed at %s (%s), using keyword search",
+                           stage, type(exc).__name__)
+            return keyword_search(query)
+
+
 def build_rag_tool():
     @tool
     def search_documents(query: str) -> str:
         """Search uploaded company policy PDFs and return relevant excerpts with source filenames."""
-        vector = get_embeddings()([query])[0].tolist()
-        results = get_collection().query(query_embeddings=[vector], n_results=TOP_K)
         parts = []
-        for content, metadata in zip(results["documents"][0], results["metadatas"][0]):
+        for content, metadata in retrieve(query):
             filename = (metadata or {}).get("filename", "unknown")
             parts.append(f"[Source: {filename}]\n{content}")
         if not parts:

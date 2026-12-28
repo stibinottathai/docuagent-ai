@@ -1,3 +1,6 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 import os
 from secrets import compare_digest
 from typing import Literal
@@ -8,7 +11,7 @@ from pydantic import BaseModel, Field
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
-from docuagent_service import ask_agent, get_collection_count
+from docuagent_service import ask_agent, get_collection_count, retrieve
 
 # --- FastAPI app mounted at /api ---
 api = FastAPI(title="DocuAgent AI API", version="1.0.0")
@@ -74,7 +77,22 @@ async def chat(
     try:
         return await ask_agent(messages)
     except Exception as err:
+        logging.getLogger("uvicorn.error").error(
+            "Agent failed: %s status=%s", type(err).__name__, getattr(err, "status_code", None)
+        )
         raise HTTPException(status_code=500, detail="Agent request failed.") from err
 
 
-app = Starlette(routes=[Mount("/api", app=api)])
+@asynccontextmanager
+async def lifespan(app):
+    if os.getenv("RENDER"):
+        logger = logging.getLogger("uvicorn.error")
+        try:
+            rows = await asyncio.to_thread(retrieve, "company leave policy")
+            logger.info("Search warmup returned %d chunks", len(rows))
+        except Exception as exc:
+            logger.error("Search warmup failed: %s", type(exc).__name__)
+    yield
+
+
+app = Starlette(lifespan=lifespan, routes=[Mount("/api", app=api)])
