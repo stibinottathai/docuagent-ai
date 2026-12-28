@@ -8,3 +8,5 @@ langchain-openai>=1.8.11
 langchain-mcp-adapters>=0.3.2
 mcp>=1.30.0,<2.0.0
 uvicorn>=0.34,<1
+# Chroma MiniLM uses Tokenizer.enable_truncation, removed in 1.x.
+tokenizers==0.23.3
