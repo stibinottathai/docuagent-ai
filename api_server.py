@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 import os
@@ -7,11 +8,12 @@ from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
-from docuagent_service import ask_agent, get_collection_count, retrieve
+from docuagent_service import ask_agent, get_collection_count, retrieve, stream_cv
 
 # --- FastAPI app mounted at /api ---
 api = FastAPI(title="DocuAgent AI API", version="1.0.0")
@@ -33,6 +35,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    cv_stream: bool = False
     question: str | None = None
     messages: list[ChatMessage] | None = None
 
@@ -74,6 +77,20 @@ async def chat(
 
     if not os.getenv("OPENROUTER_API_KEY"):
         raise HTTPException(status_code=503, detail="Model credentials are not configured.")
+    if payload.cv_stream:
+        async def events():
+            try:
+                async for event in stream_cv(messages):
+                    yield json.dumps(event) + "\n"
+            except Exception as err:
+                logging.getLogger("uvicorn.error").error("CV stream failed: %s", type(err).__name__)
+                yield '{"error":true}\n'
+
+        return StreamingResponse(
+            events(), media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+        )
+
     try:
         return await ask_agent(messages)
     except Exception as err:
